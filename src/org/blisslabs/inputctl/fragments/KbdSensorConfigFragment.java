@@ -17,8 +17,11 @@
 package org.blisslabs.inputctl.fragments;
 
 import android.app.AlertDialog;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
-import android.view.InputDevice;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -26,9 +29,10 @@ import androidx.preference.PreferenceFragmentCompat;
 
 import org.blisslabs.inputctl.R;
 import org.blisslabs.inputctl.helpers.InputDeviceManagerHelper;
+import org.blisslabs.inputctl.helpers.InputDeviceManagerHelper.PhysicalDeviceGroup;
 import org.blisslabs.inputctl.helpers.KbdConfigHelper;
-import org.blisslabs.inputctl.helpers.KbdConfigHelper.KbdDeviceConfig;
 import org.blisslabs.inputctl.helpers.KbdConfigHelper.KbdActionConfig;
+import org.blisslabs.inputctl.helpers.KbdConfigHelper.KbdDeviceConfig;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,34 +43,143 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
     private PreferenceCategory mAddDeviceCategory;
     private PreferenceCategory mDeviceListCategory;
     private List<KbdDeviceConfig> mConfigs;
+    private Handler mHandler;
+
+    private final InputManager.InputDeviceListener mInputDeviceListener =
+            new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int deviceId) {
+            refreshDeviceList();
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int deviceId) {
+            refreshDeviceList();
+        }
+
+        @Override
+        public void onInputDeviceChanged(int deviceId) {
+            // Avoid rebuilding preferences on unrelated device state changes.
+        }
+    };
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.kbd_sensor_config, rootKey);
 
         mInputHelper = new InputDeviceManagerHelper(getContext());
+        mHandler = new Handler(Looper.getMainLooper());
         mAddDeviceCategory = findPreference("kbd_sensor_add_device");
         mDeviceListCategory = findPreference("kbd_sensor_device_list");
 
         mConfigs = KbdConfigHelper.loadConfig();
+
+        getParentFragmentManager().setFragmentResultListener(
+                KeyCaptureDialogFragment.REQUEST_KEY, this, (requestKey, result) -> {
+                    String deviceName = result.getString(KeyCaptureDialogFragment.EXTRA_DEVICE_NAME);
+                    String rotId = result.getString(KeyCaptureDialogFragment.EXTRA_ROT_ID);
+                    if (deviceName == null || rotId == null) return;
+
+                    KbdDeviceConfig config = findDeviceConfig(deviceName);
+                    KbdActionConfig action = getActionForRot(config, rotId);
+                    if (config == null || action == null) return;
+
+                    int oldKey = action.key;
+                    int oldMod1 = action.mod1;
+                    int oldMod2 = action.mod2;
+
+                    if (result.getBoolean(KeyCaptureDialogFragment.RESULT_CLEARED, false)) {
+                        action.key = -1;
+                        action.mod1 = -1;
+                        action.mod2 = -1;
+                    } else {
+                        KbdActionConfig newAction = new KbdActionConfig();
+                        newAction.key = result.getInt(KeyCaptureDialogFragment.EXTRA_KEY, -1);
+                        newAction.mod1 = result.getInt(KeyCaptureDialogFragment.EXTRA_MOD1, -1);
+                        newAction.mod2 = result.getInt(KeyCaptureDialogFragment.EXTRA_MOD2, -1);
+
+                        if (newAction.key <= 0) return;
+
+                        if (isDuplicateAction(newAction, config, rotId)) {
+                            new AlertDialog.Builder(getContext())
+                                .setTitle(R.string.kbd_sensor_config_capture_title)
+                                .setMessage(R.string.kbd_sensor_config_duplicate_shortcut)
+                                .setPositiveButton(R.string.yes, null)
+                                .show();
+                            return;
+                        }
+
+                        action.key = newAction.key;
+                        action.mod1 = newAction.mod1;
+                        action.mod2 = newAction.mod2;
+                    }
+
+                    if (!KbdConfigHelper.saveConfig(mConfigs)) {
+                        action.key = oldKey;
+                        action.mod1 = oldMod1;
+                        action.mod2 = oldMod2;
+                        Toast.makeText(getContext(), R.string.error_save_config,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    Preference rotPref = findPreference(rotId + "_" + config.name);
+                    if (rotPref != null) {
+                        rotPref.setSummary(formatAction(action));
+                    }
+                });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        mInputHelper.registerInputDeviceListener(mInputDeviceListener, mHandler);
+        mConfigs = KbdConfigHelper.loadConfig();
         refreshDeviceList();
     }
 
+    @Override
+    public void onPause() {
+        super.onPause();
+        mInputHelper.unregisterInputDeviceListener(mInputDeviceListener);
+    }
+
+    private KbdDeviceConfig findDeviceConfig(String deviceName) {
+        if (mConfigs == null) return null;
+        for (KbdDeviceConfig cfg : mConfigs) {
+            if (deviceName.equals(cfg.name)) return cfg;
+        }
+        return null;
+    }
+
+    private KbdActionConfig getActionForRot(KbdDeviceConfig config, String rotId) {
+        if (config == null || rotId == null) return null;
+        switch (rotId) {
+            case "rot0": return config.rot0;
+            case "rot90": return config.rot90;
+            case "rot180": return config.rot180;
+            case "rot270": return config.rot270;
+            default: return null;
+        }
+    }
+
     private void refreshDeviceList() {
-        if (mAddDeviceCategory == null || mDeviceListCategory == null) return;
+        if (!isAdded() || mAddDeviceCategory == null || mDeviceListCategory == null) return;
 
         mAddDeviceCategory.removeAll();
         mDeviceListCategory.removeAll();
 
-        // --- Build the "Add Device" picker ---
-        List<InputDevice> physicalDevices = mInputHelper.getPhysicalInputDevices();
+        // --- Build the "Add Device" picker (keyboard/hotkey-capable devices only) ---
+        List<PhysicalDeviceGroup> deviceGroups = mInputHelper.getPhysicalDeviceGroups();
         List<String> configuredNames = new ArrayList<>();
         for (KbdDeviceConfig cfg : mConfigs) {
             configuredNames.add(cfg.name);
         }
 
-        for (InputDevice device : physicalDevices) {
-            String deviceName = device.getName();
+        for (PhysicalDeviceGroup group : deviceGroups) {
+            if (!group.isKeyboard) continue;
+
+            String deviceName = group.name;
             Preference addPref = new Preference(getPreferenceManager().getContext());
             addPref.setKey("add_" + deviceName);
             addPref.setTitle(deviceName);
@@ -81,17 +194,28 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
                     KbdDeviceConfig newConfig = new KbdDeviceConfig();
                     newConfig.name = deviceName;
                     mConfigs.add(newConfig);
-                    KbdConfigHelper.saveConfig(mConfigs);
-                    refreshDeviceList();
+                    if (KbdConfigHelper.saveConfig(mConfigs)) {
+                        refreshDeviceList();
+                    } else {
+                        mConfigs.remove(newConfig);
+                        Toast.makeText(getContext(), R.string.error_save_config,
+                                Toast.LENGTH_SHORT).show();
+                    }
                     return true;
                 });
             }
             mAddDeviceCategory.addPreference(addPref);
         }
 
+        if (mAddDeviceCategory.getPreferenceCount() == 0) {
+            Preference emptyAddPref = new Preference(getPreferenceManager().getContext());
+            emptyAddPref.setTitle(R.string.empty);
+            emptyAddPref.setSelectable(false);
+            mAddDeviceCategory.addPreference(emptyAddPref);
+        }
+
         // --- Build the configured device cards ---
         for (KbdDeviceConfig config : mConfigs) {
-            // Device header preference (with remove action)
             Preference headerPref = new Preference(getPreferenceManager().getContext());
             headerPref.setKey("header_" + config.name);
             headerPref.setTitle(config.name);
@@ -102,9 +226,16 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
                     .setTitle(R.string.kbd_sensor_config_remove_title)
                     .setMessage(getString(R.string.kbd_sensor_config_remove_msg, config.name))
                     .setPositiveButton(R.string.yes, (dialog, which) -> {
-                        mConfigs.remove(config);
-                        KbdConfigHelper.saveConfig(mConfigs);
-                        refreshDeviceList();
+                        int idx = mConfigs.indexOf(config);
+                        if (idx < 0) return;
+                        mConfigs.remove(idx);
+                        if (KbdConfigHelper.saveConfig(mConfigs)) {
+                            refreshDeviceList();
+                        } else {
+                            mConfigs.add(idx, config);
+                            Toast.makeText(getContext(), R.string.error_save_config,
+                                    Toast.LENGTH_SHORT).show();
+                        }
                     })
                     .setNegativeButton(R.string.no, null)
                     .show();
@@ -112,7 +243,6 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
             });
             mDeviceListCategory.addPreference(headerPref);
 
-            // Rotation rows
             addRotationPreference(config, "rot0", R.string.kbd_sensor_config_rot0, config.rot0);
             addRotationPreference(config, "rot90", R.string.kbd_sensor_config_rot90, config.rot90);
             addRotationPreference(config, "rot180", R.string.kbd_sensor_config_rot180, config.rot180);
@@ -120,7 +250,7 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
         }
 
         if (mConfigs.isEmpty()) {
-            Preference emptyPref = new Preference(getContext());
+            Preference emptyPref = new Preference(getPreferenceManager().getContext());
             emptyPref.setTitle(R.string.empty);
             emptyPref.setSelectable(false);
             mDeviceListCategory.addPreference(emptyPref);
@@ -134,34 +264,8 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
         rotPref.setSummary(formatAction(action));
 
         rotPref.setOnPreferenceClickListener(preference -> {
-            KeyCaptureDialogFragment dialog = new KeyCaptureDialogFragment();
-            dialog.setListener(new KeyCaptureDialogFragment.KeyCaptureListener() {
-                @Override
-                public void onKeyCaptured(KbdActionConfig newAction) {
-                    if (isDuplicateAction(newAction, config, rotId)) {
-                        new AlertDialog.Builder(getContext())
-                            .setTitle(R.string.kbd_sensor_config_capture_title)
-                            .setMessage(R.string.kbd_sensor_config_duplicate_shortcut)
-                            .setPositiveButton(R.string.yes, null)
-                            .show();
-                        return;
-                    }
-                    action.key = newAction.key;
-                    action.mod1 = newAction.mod1;
-                    action.mod2 = newAction.mod2;
-                    KbdConfigHelper.saveConfig(mConfigs);
-                    rotPref.setSummary(formatAction(action));
-                }
-
-                @Override
-                public void onKeyCleared() {
-                    action.key = -1;
-                    action.mod1 = -1;
-                    action.mod2 = -1;
-                    KbdConfigHelper.saveConfig(mConfigs);
-                    rotPref.setSummary(formatAction(action));
-                }
-            });
+            KeyCaptureDialogFragment dialog =
+                    KeyCaptureDialogFragment.newInstance(config.name, rotId);
             dialog.show(getParentFragmentManager(), "KeyCaptureDialog");
             return true;
         });
@@ -170,115 +274,41 @@ public class KbdSensorConfigFragment extends PreferenceFragmentCompat {
     }
 
     private String formatAction(KbdActionConfig action) {
-        if (action.key == -1) {
+        if (action.key <= 0) {
             return getString(R.string.kbd_sensor_config_not_mapped);
         }
 
         StringBuilder sb = new StringBuilder();
-        if (action.mod1 != -1) sb.append(scanCodeToLabel(action.mod1)).append(" + ");
-        if (action.mod2 != -1) sb.append(scanCodeToLabel(action.mod2)).append(" + ");
-        sb.append(scanCodeToLabel(action.key));
+        if (action.mod1 > 0) sb.append(KbdConfigHelper.scanCodeToLabel(action.mod1)).append(" + ");
+        if (action.mod2 > 0) sb.append(KbdConfigHelper.scanCodeToLabel(action.mod2)).append(" + ");
+        sb.append(KbdConfigHelper.scanCodeToLabel(action.key));
         return sb.toString();
     }
 
     /**
-     * Convert a Linux scancode to a human-readable label.
-     * Covers common modifier and alphanumeric keys.
+     * Check whether the shortcut is already assigned to another rotation on the same device.
      */
-    private static String scanCodeToLabel(int scanCode) {
-        switch (scanCode) {
-            case 1: return "Esc";
-            case 2: return "1";
-            case 3: return "2";
-            case 4: return "3";
-            case 5: return "4";
-            case 6: return "5";
-            case 7: return "6";
-            case 8: return "7";
-            case 9: return "8";
-            case 10: return "9";
-            case 11: return "0";
-            case 14: return "Backspace";
-            case 15: return "Tab";
-            case 16: return "Q";
-            case 17: return "W";
-            case 18: return "E";
-            case 19: return "R";
-            case 20: return "T";
-            case 21: return "Y";
-            case 22: return "U";
-            case 23: return "I";
-            case 24: return "O";
-            case 25: return "P";
-            case 28: return "Enter";
-            case 29: return "LCtrl";
-            case 30: return "A";
-            case 31: return "S";
-            case 32: return "D";
-            case 33: return "F";
-            case 34: return "G";
-            case 35: return "H";
-            case 36: return "J";
-            case 37: return "K";
-            case 38: return "L";
-            case 42: return "LShift";
-            case 44: return "Z";
-            case 45: return "X";
-            case 46: return "C";
-            case 47: return "V";
-            case 48: return "B";
-            case 49: return "N";
-            case 50: return "M";
-            case 54: return "RShift";
-            case 56: return "LAlt";
-            case 57: return "Space";
-            case 58: return "CapsLock";
-            case 59: return "F1";
-            case 60: return "F2";
-            case 61: return "F3";
-            case 62: return "F4";
-            case 63: return "F5";
-            case 64: return "F6";
-            case 65: return "F7";
-            case 66: return "F8";
-            case 67: return "F9";
-            case 68: return "F10";
-            case 87: return "F11";
-            case 88: return "F12";
-            case 97: return "RCtrl";
-            case 100: return "RAlt";
-            case 103: return "Up";
-            case 105: return "Left";
-            case 106: return "Right";
-            case 108: return "Down";
-            case 125: return "Super";
-            default: return "SC" + scanCode;
-        }
-    }
-
     private boolean isDuplicateAction(KbdActionConfig newAction, KbdDeviceConfig currentConfig, String currentRotId) {
-        if (newAction.key == -1) return false;
+        if (newAction.key <= 0 || currentConfig == null) return false;
 
-        for (KbdDeviceConfig config : mConfigs) {
-            if (isSameAction(newAction, config.rot0) && !(config == currentConfig && "rot0".equals(currentRotId))) return true;
-            if (isSameAction(newAction, config.rot90) && !(config == currentConfig && "rot90".equals(currentRotId))) return true;
-            if (isSameAction(newAction, config.rot180) && !(config == currentConfig && "rot180".equals(currentRotId))) return true;
-            if (isSameAction(newAction, config.rot270) && !(config == currentConfig && "rot270".equals(currentRotId))) return true;
-        }
+        if (!"rot0".equals(currentRotId) && isSameAction(newAction, currentConfig.rot0)) return true;
+        if (!"rot90".equals(currentRotId) && isSameAction(newAction, currentConfig.rot90)) return true;
+        if (!"rot180".equals(currentRotId) && isSameAction(newAction, currentConfig.rot180)) return true;
+        if (!"rot270".equals(currentRotId) && isSameAction(newAction, currentConfig.rot270)) return true;
         return false;
     }
 
     private boolean isSameAction(KbdActionConfig a1, KbdActionConfig a2) {
-        if (a1.key == -1 || a2.key == -1) return false;
+        if (a1.key <= 0 || a2.key <= 0) return false;
         if (a1.key != a2.key) return false;
 
         List<Integer> mods1 = new ArrayList<>();
-        if (a1.mod1 != -1) mods1.add(a1.mod1);
-        if (a1.mod2 != -1) mods1.add(a1.mod2);
+        if (a1.mod1 > 0) mods1.add(a1.mod1);
+        if (a1.mod2 > 0) mods1.add(a1.mod2);
 
         List<Integer> mods2 = new ArrayList<>();
-        if (a2.mod1 != -1) mods2.add(a2.mod1);
-        if (a2.mod2 != -1) mods2.add(a2.mod2);
+        if (a2.mod1 > 0) mods2.add(a2.mod1);
+        if (a2.mod2 > 0) mods2.add(a2.mod2);
 
         if (mods1.size() != mods2.size()) return false;
         return mods1.containsAll(mods2) && mods2.containsAll(mods1);

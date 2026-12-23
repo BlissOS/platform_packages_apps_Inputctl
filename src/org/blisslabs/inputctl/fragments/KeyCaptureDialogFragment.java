@@ -30,6 +30,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.DialogFragment;
 
 import org.blisslabs.inputctl.R;
+import org.blisslabs.inputctl.helpers.KbdConfigHelper;
 import org.blisslabs.inputctl.helpers.KbdConfigHelper.KbdActionConfig;
 
 import java.util.ArrayList;
@@ -37,55 +38,90 @@ import java.util.List;
 
 public class KeyCaptureDialogFragment extends DialogFragment {
 
-    public interface KeyCaptureListener {
-        void onKeyCaptured(KbdActionConfig config);
-        void onKeyCleared();
-    }
+    public static final String REQUEST_KEY = "kbd_key_capture_request";
+    public static final String RESULT_CLEARED = "cleared";
+    public static final String EXTRA_DEVICE_NAME = "device_name";
+    public static final String EXTRA_ROT_ID = "rot_id";
+    public static final String EXTRA_KEY = "key";
+    public static final String EXTRA_MOD1 = "mod1";
+    public static final String EXTRA_MOD2 = "mod2";
 
-    private KeyCaptureListener mListener;
+    private static final String STATE_KEY = "state_key";
+    private static final String STATE_MOD1 = "state_mod1";
+    private static final String STATE_MOD2 = "state_mod2";
+
     private TextView mTvCapturedKeys;
+    private Button mBtnSave;
 
     private static class PressedKey {
-        int scanCode;
-        int keyCode;
-        PressedKey(int sc, int kc) {
+        final int scanCode;
+
+        PressedKey(int sc) {
             this.scanCode = sc;
-            this.keyCode = kc;
         }
+
         @Override
         public boolean equals(Object obj) {
-            if (obj instanceof PressedKey) return ((PressedKey) obj).scanCode == this.scanCode;
+            if (this == obj) return true;
+            if (obj instanceof PressedKey) {
+                return ((PressedKey) obj).scanCode == this.scanCode;
+            }
             return false;
+        }
+
+        @Override
+        public int hashCode() {
+            return Integer.hashCode(scanCode);
         }
     }
 
-    private KbdActionConfig mCurrentConfig = new KbdActionConfig();
-    private List<PressedKey> mPressedKeys = new ArrayList<>();
+    private final KbdActionConfig mCurrentConfig = new KbdActionConfig();
+    private final List<PressedKey> mPressedKeys = new ArrayList<>();
 
-    public void setListener(KeyCaptureListener listener) {
-        mListener = listener;
+    public static KeyCaptureDialogFragment newInstance(String deviceName, String rotId) {
+        KeyCaptureDialogFragment fragment = new KeyCaptureDialogFragment();
+        Bundle args = new Bundle();
+        args.putString(EXTRA_DEVICE_NAME, deviceName);
+        args.putString(EXTRA_ROT_ID, rotId);
+        fragment.setArguments(args);
+        return fragment;
     }
 
     @NonNull
     @Override
     public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
+        if (savedInstanceState != null) {
+            mCurrentConfig.key = savedInstanceState.getInt(STATE_KEY, -1);
+            mCurrentConfig.mod1 = savedInstanceState.getInt(STATE_MOD1, -1);
+            mCurrentConfig.mod2 = savedInstanceState.getInt(STATE_MOD2, -1);
+        }
+
         AlertDialog.Builder builder = new AlertDialog.Builder(getActivity());
         LayoutInflater inflater = requireActivity().getLayoutInflater();
         View view = inflater.inflate(R.layout.dialog_key_capture, null);
 
         mTvCapturedKeys = view.findViewById(R.id.tv_captured_keys);
-
         Button btnClear = view.findViewById(R.id.btn_clear);
-        Button btnSave = view.findViewById(R.id.btn_save);
+        mBtnSave = view.findViewById(R.id.btn_save);
         Button btnCancel = view.findViewById(R.id.btn_cancel);
 
+        updatePreviewUI();
+
         btnClear.setOnClickListener(v -> {
-            if (mListener != null) mListener.onKeyCleared();
+            Bundle result = buildBaseResult();
+            result.putBoolean(RESULT_CLEARED, true);
+            getParentFragmentManager().setFragmentResult(REQUEST_KEY, result);
             dismiss();
         });
 
-        btnSave.setOnClickListener(v -> {
-            if (mListener != null) mListener.onKeyCaptured(mCurrentConfig);
+        mBtnSave.setOnClickListener(v -> {
+            if (mCurrentConfig.key <= 0) return;
+            Bundle result = buildBaseResult();
+            result.putBoolean(RESULT_CLEARED, false);
+            result.putInt(EXTRA_KEY, mCurrentConfig.key);
+            result.putInt(EXTRA_MOD1, mCurrentConfig.mod1);
+            result.putInt(EXTRA_MOD2, mCurrentConfig.mod2);
+            getParentFragmentManager().setFragmentResult(REQUEST_KEY, result);
             dismiss();
         });
 
@@ -100,9 +136,14 @@ public class KeyCaptureDialogFragment extends DialogFragment {
                 dismiss();
                 return true;
             }
-            
-            PressedKey pk = new PressedKey(event.getScanCode(), event.getKeyCode());
-            
+
+            int scanCode = event.getScanCode();
+            if (scanCode <= 0) {
+                return true;
+            }
+
+            PressedKey pk = new PressedKey(scanCode);
+
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (event.getRepeatCount() == 0 && !mPressedKeys.contains(pk) && mPressedKeys.size() < 3) {
                     mPressedKeys.add(pk);
@@ -119,6 +160,24 @@ public class KeyCaptureDialogFragment extends DialogFragment {
         return dialog;
     }
 
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_KEY, mCurrentConfig.key);
+        outState.putInt(STATE_MOD1, mCurrentConfig.mod1);
+        outState.putInt(STATE_MOD2, mCurrentConfig.mod2);
+    }
+
+    private Bundle buildBaseResult() {
+        Bundle result = new Bundle();
+        Bundle args = getArguments();
+        if (args != null) {
+            result.putString(EXTRA_DEVICE_NAME, args.getString(EXTRA_DEVICE_NAME));
+            result.putString(EXTRA_ROT_ID, args.getString(EXTRA_ROT_ID));
+        }
+        return result;
+    }
+
     private void updateConfigFromPressedKeys() {
         mCurrentConfig.key = -1;
         mCurrentConfig.mod1 = -1;
@@ -128,18 +187,28 @@ public class KeyCaptureDialogFragment extends DialogFragment {
         if (mPressedKeys.size() > 1) mCurrentConfig.mod1 = mPressedKeys.get(0).scanCode;
         if (mPressedKeys.size() > 2) mCurrentConfig.mod2 = mPressedKeys.get(1).scanCode;
 
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < mPressedKeys.size(); i++) {
-            if (i > 0) sb.append(" + ");
-            String keyName = KeyEvent.keyCodeToString(mPressedKeys.get(i).keyCode);
-            if (keyName.startsWith("KEYCODE_")) keyName = keyName.substring(8);
-            sb.append(keyName);
-        }
-        
-        if (mPressedKeys.isEmpty()) {
-            sb.append(getString(R.string.kbd_sensor_config_not_mapped));
+        updatePreviewUI();
+    }
+
+    private void updatePreviewUI() {
+        if (mTvCapturedKeys == null || mBtnSave == null) return;
+
+        if (mCurrentConfig.key <= 0) {
+            mTvCapturedKeys.setText(R.string.kbd_sensor_config_not_mapped);
+            mBtnSave.setEnabled(false);
+            return;
         }
 
+        StringBuilder sb = new StringBuilder();
+        if (mCurrentConfig.mod1 > 0) {
+            sb.append(KbdConfigHelper.scanCodeToLabel(mCurrentConfig.mod1)).append(" + ");
+        }
+        if (mCurrentConfig.mod2 > 0) {
+            sb.append(KbdConfigHelper.scanCodeToLabel(mCurrentConfig.mod2)).append(" + ");
+        }
+        sb.append(KbdConfigHelper.scanCodeToLabel(mCurrentConfig.key));
+
         mTvCapturedKeys.setText(sb.toString());
+        mBtnSave.setEnabled(true);
     }
 }
