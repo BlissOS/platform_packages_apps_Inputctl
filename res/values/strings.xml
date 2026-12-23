@@ -23,8 +23,6 @@
      <string name="menu_manual_blacklist_summary">Permanently block unwanted input devices.</string>
      <string name="menu_kbd_sensor_title">Kbd Sensor Configuration</string>
      <string name="menu_kbd_sensor_summary">Map keyboard shortcuts to virtual device rotations.</string>
-     <string name="kbd_sensor_config_add_device">Add Device</string>
-     <string name="kbd_sensor_config_device_hint">Select an input device...</string>
      <string name="kbd_sensor_config_rot0">0° (Portrait Up)</string>
      <string name="kbd_sensor_config_rot90">90° (Landscape Left)</string>
      <string name="kbd_sensor_config_rot180">180° (Portrait Down)</string>
@@ -79,7 +77,7 @@
      <string name="menu_settings_toast_tablet_mode_summary">Display a small Toast in the corner of the screen when the system automatically turns the input off/on due to folding the device.</string>
      <string name="menu_settings_blacklist_mode_title">Manual blocking mode</string>
      <string name="menu_settings_blacklist_mode_summary">Select the preferred mode to block devices</string>
-     <string name="menu_settings_blacklist_mode_switch_title">Select the preferred mode to block devices</string>
+     <string name="menu_settings_blacklist_mode_switch_title">Switch blocking mode?</string>
      <string name="menu_settings_blacklist_mode_switch_msg">Switching modes will completely wipe your current block list. Are you sure you want to continue ?</string>
      <string name="menu_settings_blacklist_mode_switch_hardmode_extra_msg"><b>WARNING</b>: Because you are removing Hard Block, you will need to RESTART your device for the blocked inputs to reappear in the system.</string>
      <string name="soft_block_title">Soft Blocking (Immediate effect - Recommended)</string>

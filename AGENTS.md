@@ -13,28 +13,30 @@ Inputctl is built in-tree using `Android.bp` with the `platform_apis: true` flag
 
 ### 1.2. Permissions & System UID
 
-The application declares `android:sharedUserId="android.uid.system"` in the `AndroidManifest.xml` and includes a `privapp-permissions-inputctl.xml` configuration.
+The application is built with `certificate: "platform"`, declares `android:sharedUserId="android.uid.system"` in `AndroidManifest.xml`, and includes a `privapp-permissions-inputctl.xml` configuration.
 
-* **Why:** The `android.permission.TABLET_MODE` permission is protected at the `signature` level. Without the system UID and proper priv-app whitelisting, `InputManagerService` will throw a `SecurityException` when the app attempts to listen for hardware state changes or disable devices.
+* **Platform signature (`certificate: "platform"`):** Both `android.permission.TABLET_MODE` and `android.permission.DISABLE_INPUT_DEVICE` are `signature`-level permissions. Without platform signing, `InputManagerService` throws a `SecurityException` when querying switch states, listening for tablet mode changes, or disabling input devices.
+* **System UID (`android.uid.system`):** Currently provides Unix DAC write access to `/data/system/custom-excluded-input-devices.xml` and `/data/system/kbd_config.xml` (written atomically via `AtomicFile` with `0644` permissions).
 
 ### 1.3. Service Implementation
 
-`InputctlService` is a "Started Service" (triggered via `BootReceiver` and running in the background).
+`InputctlService` is a "Started Service" (triggered via `BootReceiver` and ensured running by `InputctlActivity`).
 
-* **Quirk:** Due to Java's abstract class constraints for `android.app.Service`, we must override the `onBind()` method. Since this service does not support external binding, it strictly returns `null`.
+* **Hotplug & Tablet Mode:** Registers both `InputManager.OnTabletModeChangedListener` and `InputManager.InputDeviceListener` so hotplugged or resume-reconnected USB devices are automatically re-blocked when listed in Soft Blacklist or Tablet Mode Auto-Disable.
+* **Broadcast Protection:** `ACTION_TABLET_MODE_CHANGED` is scoped to the app's own package and guarded with `android.permission.TABLET_MODE` on both sender and receiver.
+* **Quirk:** Due to Java's abstract class constraints for `android.app.Service`, `onBind()` must be overridden and returns `null`.
 
 ## 2. Hardware Interaction (InputManager & EventHub)
 
-### 2.1. The `-1` Device ID Wildcard
+### 2.1. Global Tablet Mode vs. Per-Device Switch Detection
 
-When querying the system for the current tablet mode state (e.g., in `InputDeviceManagerHelper.java`), **do not** iterate through a list of all physical devices.
-
-* **Implementation:** Use `mInputManager.getSwitchState(-1, InputDevice.SOURCE_ANY, SW_TABLET_MODE)`.
-* **Why:** In the Linux Kernel and Android's `EventHub`, `-1` acts as a wildcard. The native C++ layer will automatically scan all available `/dev/input/` nodes and return `1` (KEY_STATE_DOWN) if *any* device triggers the tablet mode switch. This mimics AOSP's internal implementation and is highly optimized.
+* **Global state:** `InputDeviceManagerHelper.getTabletModeState()` calls AOSP's `InputManager.isInTabletMode()`, which returns `SWITCH_STATE_ON` (`1`), `SWITCH_STATE_OFF` (`0`), or `SWITCH_STATE_UNKNOWN` (`-1` when no hardware switch exists).
+* **Per-device detection:** `InputDeviceManagerHelper.hasTabletModeSwitch(deviceId)` calls `mInputManager.getSwitchState(deviceId, InputDevice.SOURCE_ANY, SW_TABLET_MODE)` (exposed via a `TABLET_MODE`-guarded Binder method in `InputManagerService`) and treats any result other than `-1` (`KEY_STATE_UNKNOWN`) as having a Tablet Mode switch.
+* **Device Deduplication:** Multi-interface USB/HID hardware often exposes several `InputDevice` entries with identical names (`EVIOCGNAME`). `getPhysicalDeviceGroups()` groups them by name, aggregates switch/power/keyboard capabilities across all IDs, and toggles all matching IDs together.
 
 ### 2.2. Boot State Synchronization
 
-The `InputManager.OnTabletModeChangedListener` only fires upon *state transitions* (e.g., flipping the hinge). If the device boots while already folded, the listener remains silent. Therefore, `InputctlService` actively checks the initial hardware state via `mHelper.isCurrentlyInTabletMode()` during `onCreate()` to ensure immediate synchronization.
+`InputManager.OnTabletModeChangedListener` only fires on state transitions (e.g., flipping the hinge). If the device boots while already folded, the listener stays silent. `InputctlService.onCreate()` checks `mHelper.isCurrentlyInTabletMode()` and applies auto-disable silently when already folded, while skipping unnecessary re-enable work and toasts on normal laptop-mode boots.
 
 ## 3. UI/UX & Settings Dashboard Injection
 
@@ -55,10 +57,10 @@ When using standard Material Vector assets (e.g., `ic_tune.xml`, `ic_block.xml`,
 
 ### 3.3. Preference Alignment & Margins
 
-To fix the `androidx.preference` "ghost padding" issue without hardcoding layout margins:
+To align `AboutPreference` with the rest of the `androidx.preference` list without hardcoding pixel offsets:
 
 * All functional preference categories utilize icons.
-* The custom `AboutPreference` layout (`layout_about_preference.xml`) uses `android:paddingStart="72dp"` to perfectly align its text with the icon-bearing preferences above it, ensuring standard AOSP visual compliance.
+* The custom `AboutPreference` layout (`layout_about_preference.xml`) uses `?android:attr/listPreferredItemPaddingStart` and `?android:attr/listPreferredItemPaddingEnd` to match standard AOSP list item margins.
 
 
 

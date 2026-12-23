@@ -23,8 +23,6 @@
      <string name="menu_manual_blacklist_summary">Chặn vĩnh viễn các thiết bị đầu vào không mong muốn.</string>
      <string name="menu_kbd_sensor_title">Cấu hình cảm biến bàn phím</string>
      <string name="menu_kbd_sensor_summary">Gán phím tắt bàn phím để điều khiển xoay màn hình ảo.</string>
-     <string name="kbd_sensor_config_add_device">Thêm thiết bị</string>
-     <string name="kbd_sensor_config_device_hint">Chọn một thiết bị đầu vào...</string>
      <string name="kbd_sensor_config_rot0">0° (Dọc - Lên)</string>
      <string name="kbd_sensor_config_rot90">90° (Ngang - Trái)</string>
      <string name="kbd_sensor_config_rot180">180° (Dọc - Xuống)</string>
@@ -62,7 +60,7 @@
      <string name="category_automation">Tự động hóa</string>
      <string name="menu_tablet_mode_title">Tablet Mode Auto-Disable</string>
      <string name="menu_tablet_mode_summary">Tự động tắt các thiết bị được chọn khi gập máy (SW_TABLET_MODE).</string>
-     <string name="tablet_mode_disable_info_summary">Select which devices (such as keyboard, touchpad) will be turned off when the system switches to Tablet mode.</string>
+     <string name="tablet_mode_disable_info_summary">Chọn các thiết bị (như bàn phím, bàn di chuột) sẽ tự động tắt khi hệ thống chuyển sang chế độ Máy tính bảng.</string>
      <string name="tablet_mode_disable_status">Trạng thái hệ thống</string>
      <string name="tablet_mode_disable_status_title">Chế độ hiện tại</string>
      <string name="tablet_mode_disable_status_summary">Đang kiểm tra cảm biến...</string>
@@ -96,6 +94,7 @@
      <string name="category_about">Giới thiệu</string>
      <string name="about_inputctl_what">Inputctl là công cụ quản lý phần cứng đầu vào chuyên sâu.</string>
      <string name="about_inputctl_who">Đây là một dự án nguồn mở thuộc tổ chức BlissLabs (https://blisslabs.org), được phát hành và bảo vệ dưới giấy phép Apache License 2.0.</string>
+     <string name="about_inputctl_copyright">Bản quyền © 2026 BlissLabs. Bảo lưu mọi quyền.</string>
 
      <string name="info">Thông tin</string>
      <string name="device_list">Danh sách thiết bị vật lý</string>

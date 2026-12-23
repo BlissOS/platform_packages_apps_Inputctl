@@ -25,8 +25,10 @@ PRODUCT_PACKAGES += \
 - You'll need to apply these patches to `frameworks/base` for some features to work:
   - For Hard Blocking: [InputManagerService: read a custom excluded-input-devices.xml file at /data/system](https://github.com/BlissRoms-x86/platform_frameworks_base/commit/98d124b48afc75e615b7907b7a68f02c557880f3)
   - Allow Inputctl to check which input has a Tablet Mode Switch : [core: Expose method to get switch state from inputs](https://github.com/BlissRoms-x86/platform_frameworks_base/commit/70f37bd3c2335e78a5825db2998ff30c38b593c3)
-
-- For Kbd Sensor Configuration, you'll need to use the modified sensors.kbd HAL under [this repo](https://github.com/android-generic/platform_hardware_libsensors) & set `ro.hardware.sensor=kbd` to make the HAL work.
+  - Some fixes for hardening: 
+    - [InputManagerService: Use Environment.getDataSystemDirectory() for excluded inputs](https://github.com/BlissRoms-x86/platform_frameworks_base/commit/601fa07bd159c4e78540b5796e8c43cc21d6e968)
+    - [InputManagerService: Require TABLET_MODE permission for Binder getSwitchState()](https://github.com/BlissRoms-x86/platform_frameworks_base/commit/d86e68f019a360310928472755727e4773e262ea)
+- For Kbd Sensor Configuration, you'll need to use the modified sensors.kbd HAL under [this repo](https://github.com/android-generic/platform_hardware_libsensors) & set `ro.hardware.sensors=kbd` to make the HAL work.
 
 ## License
 
