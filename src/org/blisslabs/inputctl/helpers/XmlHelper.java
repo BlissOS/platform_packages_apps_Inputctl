@@ -16,6 +16,8 @@
 
 package org.blisslabs.inputctl.helpers;
 
+import android.system.Os;
+import android.util.AtomicFile;
 import android.util.Log;
 import android.util.Xml;
 
@@ -24,6 +26,7 @@ import org.xmlpull.v1.XmlSerializer;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.util.HashSet;
 import java.util.Set;
@@ -31,7 +34,7 @@ import java.util.Set;
 public class XmlHelper {
     private static final String TAG = "Inputctl_XmlHelper";
     private static final String FILE_PATH = "/data/system/custom-excluded-input-devices.xml";
-    
+
     // ConfigurationProcessor
     private static final String TAG_DEVICES = "devices";
     private static final String TAG_DEVICE = "device";
@@ -42,19 +45,15 @@ public class XmlHelper {
      */
     public static Set<String> getBlacklistedDevices() {
         Set<String> blacklisted = new HashSet<>();
-        File file = new File(FILE_PATH);
+        AtomicFile atomicFile = new AtomicFile(new File(FILE_PATH));
 
-        if (!file.exists()) {
-            return blacklisted; // return empty list if not found
-        }
-
-        try (FileInputStream fis = new FileInputStream(file)) {
+        try (FileInputStream fis = atomicFile.openRead()) {
             XmlPullParser parser = Xml.newPullParser();
             parser.setInput(fis, null);
 
             int eventType = parser.getEventType();
             while (eventType != XmlPullParser.END_DOCUMENT) {
-                if (eventType == XmlPullParser.START_TAG && parser.getName().equals(TAG_DEVICE)) {
+                if (eventType == XmlPullParser.START_TAG && TAG_DEVICE.equals(parser.getName())) {
                     String deviceName = parser.getAttributeValue(null, ATTR_NAME);
                     if (deviceName != null && !deviceName.isEmpty()) {
                         blacklisted.add(deviceName);
@@ -62,6 +61,8 @@ public class XmlHelper {
                 }
                 eventType = parser.next();
             }
+        } catch (FileNotFoundException e) {
+            return blacklisted;
         } catch (Exception e) {
             Log.e(TAG, "Error! Cannot read custom-excluded-input-devices.xml !", e);
         }
@@ -70,12 +71,14 @@ public class XmlHelper {
     }
 
     /**
-     * Overwrite the new list in the XML file.
+     * Atomically overwrite the new list in the XML file.
      */
     public static boolean saveBlacklistedDevices(Set<String> blacklistedDevices) {
-        File file = new File(FILE_PATH);
+        AtomicFile atomicFile = new AtomicFile(new File(FILE_PATH));
+        FileOutputStream fos = null;
 
-        try (FileOutputStream fos = new FileOutputStream(file)) {
+        try {
+            fos = atomicFile.startWrite();
             XmlSerializer serializer = Xml.newSerializer();
             serializer.setOutput(fos, "utf-8");
             serializer.startDocument("utf-8", true);
@@ -91,12 +94,16 @@ public class XmlHelper {
 
             serializer.endTag(null, TAG_DEVICES);
             serializer.endDocument();
-            
-            // rw-rw-r--
-            file.setReadable(true, false); 
-            
+            serializer.flush();
+
+            // Set rw-r--r-- before atomic rename so readers see proper permissions immediately.
+            Os.fchmod(fos.getFD(), 0644);
+            atomicFile.finishWrite(fos);
             return true;
         } catch (Exception e) {
+            if (fos != null) {
+                atomicFile.failWrite(fos);
+            }
             Log.e(TAG, "Error! Cannot write custom-excluded-input-devices.xml !", e);
             return false;
         }

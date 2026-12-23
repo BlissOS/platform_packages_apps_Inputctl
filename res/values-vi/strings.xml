@@ -68,6 +68,7 @@
      <string name="tablet_mode_disable_status_summary">Đang kiểm tra cảm biến...</string>
      <string name="tablet_mode_folded">Tablet Mode (Đang gập)</string>
      <string name="laptop_mode_open">Laptop Mode (Đang mở)</string>
+     <string name="tablet_mode_not_detected">Không phát hiện cảm biến Tablet Mode</string>
      <string name="tablet_mode_input_blocked">Không thể chọn thiết bị chứa SW_TABLET_MODE !</string>
      <string name="toast_tablet_mode_disabled">Tablet Mode: Đã tự động tắt %1$d thiết bị</string>
      <string name="toast_laptop_mode_enabled">Laptop Mode: Đã bật lại %1$d thiết bị</string>
@@ -102,4 +103,5 @@
      <string name="restore">Khôi phục</string>
      <string name="yes">Đồng ý</string>
      <string name="no">Hủy</string>
+     <string name="error_save_config">Không thể lưu cấu hình.</string>
 </resources>

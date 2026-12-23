@@ -19,13 +19,17 @@ package org.blisslabs.inputctl.fragments;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.widget.Toast;
 
-import androidx.preference.SwitchPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
+import androidx.preference.SwitchPreference;
 
 import org.blisslabs.inputctl.R;
+import org.blisslabs.inputctl.helpers.InputDeviceManagerHelper;
+import org.blisslabs.inputctl.helpers.InputDeviceManagerHelper.PhysicalDeviceGroup;
 import org.blisslabs.inputctl.helpers.XmlHelper;
 
 import java.util.HashSet;
@@ -33,6 +37,7 @@ import java.util.Set;
 
 public class SettingsFragment extends PreferenceFragmentCompat {
 
+    private InputDeviceManagerHelper mHelper;
     private SharedPreferences mPrefs;
     private String[] mModeNames;
     private String[] mModeValues;
@@ -41,6 +46,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.general_settings, rootKey);
 
+        mHelper = new InputDeviceManagerHelper(getContext());
         mPrefs = PreferenceManager.getDefaultSharedPreferences(getContext());
         Preference modePref = findPreference("pref_blacklist_mode_trigger");
 
@@ -72,7 +78,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                             .show();
                     return false;
                 }
-                
+
                 return true;
             });
         }
@@ -80,29 +86,51 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 
     private void showResetWarning(Preference modePref, String newMode, String currentMode) {
         String title = getString(R.string.menu_settings_blacklist_mode_switch_title);
-        StringBuilder message = new StringBuilder();
-        
-        message.append(getString(R.string.menu_settings_blacklist_mode_switch_msg) + "\n\n");
+        SpannableStringBuilder message = new SpannableStringBuilder();
+        message.append(getText(R.string.menu_settings_blacklist_mode_switch_msg));
 
         if ("mode_hard".equals(currentMode)) {
-            message.append(getString(R.string.menu_settings_blacklist_mode_switch_hardmode_extra_msg));
+            message.append("\n\n");
+            message.append(getText(R.string.menu_settings_blacklist_mode_switch_hardmode_extra_msg));
         }
 
         new AlertDialog.Builder(getContext())
                 .setTitle(title)
-                .setMessage(message.toString())
+                .setMessage(message)
                 .setPositiveButton(getString(R.string.yes), (dialog, which) -> {
-                    // Clear old data
                     if ("mode_soft".equals(currentMode)) {
+                        Set<String> softBlocked = new HashSet<>(mPrefs.getStringSet(
+                                ManualBlacklistFragment.PREF_SOFT_BLACKLIST, new HashSet<>()));
+                        // Clear prefs before re-enabling so InputctlService doesn't re-block.
                         mPrefs.edit().remove(ManualBlacklistFragment.PREF_SOFT_BLACKLIST).apply();
+                        reEnableSoftBlockedDevices(softBlocked);
                     } else {
-                        XmlHelper.saveBlacklistedDevices(new HashSet<>());
+                        if (!XmlHelper.saveBlacklistedDevices(new HashSet<>())) {
+                            Toast.makeText(getContext(), R.string.error_save_config,
+                                    Toast.LENGTH_SHORT).show();
+                            return;
+                        }
                     }
 
                     applyModeChange(modePref, newMode);
                 })
                 .setNegativeButton(getString(R.string.no), null)
                 .show();
+    }
+
+    private void reEnableSoftBlockedDevices(Set<String> softBlocked) {
+        if (softBlocked.isEmpty()) return;
+
+        boolean inTabletMode = mHelper.isCurrentlyInTabletMode();
+        Set<String> tabletAutoDisable = inTabletMode
+                ? mPrefs.getStringSet(TabletModeFragment.PREF_AUTO_DISABLE_DEVICES, new HashSet<>())
+                : new HashSet<>();
+
+        for (PhysicalDeviceGroup group : mHelper.getPhysicalDeviceGroups()) {
+            if (softBlocked.contains(group.name) && !tabletAutoDisable.contains(group.name)) {
+                mHelper.enableDevices(group.deviceIds);
+            }
+        }
     }
 
     // Custom functions for Preferences instead of using ListPreferences because
@@ -117,7 +145,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 break;
             }
         }
-        
+
         modePref.setSummary(summary);
     }
 
@@ -147,9 +175,10 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private void checkAndApplyNewMode(Preference modePref, String newMode, String currentMode) {
-        boolean hasExistingData = false;
+        boolean hasExistingData;
         if ("mode_soft".equals(currentMode)) {
-            Set<String> softList = mPrefs.getStringSet(ManualBlacklistFragment.PREF_SOFT_BLACKLIST, new HashSet<>());
+            Set<String> softList = mPrefs.getStringSet(
+                    ManualBlacklistFragment.PREF_SOFT_BLACKLIST, new HashSet<>());
             hasExistingData = !softList.isEmpty();
         } else {
             Set<String> hardList = XmlHelper.getBlacklistedDevices();

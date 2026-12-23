@@ -68,6 +68,7 @@
      <string name="tablet_mode_disable_status_summary">Checking sensors...</string>
      <string name="tablet_mode_folded">Tablet Mode (Folded)</string>
      <string name="laptop_mode_open">Laptop Mode (Open)</string>
+     <string name="tablet_mode_not_detected">No Tablet Mode switch detected</string>
      <string name="tablet_mode_input_blocked">Unable to select a device containing SW_TABLET_MODE !</string>
      <string name="toast_tablet_mode_disabled">Tablet Mode: Auto-disabled %1$d device(s)</string>
      <string name="toast_laptop_mode_enabled">Laptop Mode: Re-enabled %1$d device(s)</string>
@@ -103,4 +104,5 @@
      <string name="restore">Restore</string>
      <string name="yes">OK</string>
      <string name="no">Cancel</string>
+     <string name="error_save_config">Failed to save configuration.</string>
 </resources>
