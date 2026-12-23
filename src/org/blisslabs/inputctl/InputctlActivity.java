@@ -16,6 +16,7 @@
 
 package org.blisslabs.inputctl;
 
+import android.content.Intent;
 import android.os.Bundle;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
@@ -23,13 +24,17 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
 import org.blisslabs.inputctl.fragments.InputctlMainFragment;
+import org.blisslabs.inputctl.services.InputctlService;
 
 public class InputctlActivity extends FragmentActivity implements PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        
+
+        // Ensure background service is running even if opened before/without a reboot.
+        startService(new Intent(this, InputctlService.class));
+
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                     .beginTransaction()
